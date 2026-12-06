@@ -5,17 +5,22 @@ if ($IsWindows) {
     # CI dependency only: never bundled or downloaded by the application.
     $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg-stable.zip'
     $directory = Join-Path $env:RUNNER_TEMP 'livephoto-ffmpeg-stable'
-    $release = Invoke-RestMethod 'https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest'
-    $asset = $release.assets |
-        Where-Object { $_.name -cmatch '^ffmpeg-n(\d+\.\d+)-latest-win64-gpl-\1\.zip$' } |
-        Sort-Object { [version](($_.name -split '-')[1].Substring(1)) } -Descending |
-        Select-Object -First 1
-    if (-not $asset -or $asset.digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
-        throw 'Missing Windows stable FFmpeg asset or SHA-256 digest.'
+    # Download the build publisher's checksum manifest directly; the REST
+    # metadata endpoint can return 404 on the Windows runner.
+    $baseUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest'
+    $manifest = Join-Path $env:RUNNER_TEMP 'ffmpeg-checksums.sha256'
+    Invoke-WebRequest "$baseUrl/checksums.sha256" -OutFile $manifest
+    $assets = foreach ($line in Get-Content -LiteralPath $manifest) {
+        if ($line -cmatch '^([0-9a-f]{64})\s+\*?(ffmpeg-n(\d+\.\d+(?:\.\d+)?)-latest-win64-gpl-\3\.zip)$') {
+            [pscustomobject]@{ Hash = $Matches[1]; Name = $Matches[2]; Version = [version]$Matches[3] }
+        }
     }
-    $url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/$($asset.name)"
-    Invoke-WebRequest $url -OutFile $zip
-    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $asset.digest.Substring(7)) {
+    $asset = $assets | Sort-Object Version -Descending | Select-Object -First 1
+    if (-not $asset -or @($assets | Where-Object Version -eq $asset.Version).Count -ne 1) {
+        throw 'Missing or ambiguous Windows stable FFmpeg archive in the checksum manifest.'
+    }
+    Invoke-WebRequest "$baseUrl/$($asset.Name)" -OutFile $zip
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $asset.Hash) {
         throw 'FFmpeg archive SHA-256 mismatch.'
     }
     Expand-Archive -LiteralPath $zip -DestinationPath $directory
