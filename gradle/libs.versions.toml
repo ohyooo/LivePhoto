@@ -5,7 +5,7 @@ compile-sdk = "37"
 compile-minor = "2"
 
 kotlin = "2.5.0"
-okio = "3.18.2"
+okio = "3.19.0"
 coroutines = "1.11.0"
 browser = "0.6.1"
 javafx = "27.0.1.1"
